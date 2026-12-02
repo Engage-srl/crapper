@@ -23,6 +23,7 @@ EXTENSIONS = {
     ".cjs": "typescript",
     ".rs": "rust",
     ".py": "python",
+    ".swift": "swift",
 }
 
 SKIP_DIRS = {
@@ -43,8 +44,11 @@ SKIP_DIRS = {
     "testdata",
     "__pycache__",
     ".clj-kondo",
-    ".dart_tool",
     ".claude",
+    ".build",
+    ".swiftpm",
+    "DerivedData",
+    ".dart_tool",
 }
 
 TEST_DIRS = {"test", "tests", "spec", "specs", "__tests__"}
@@ -98,22 +102,32 @@ def language_of(path: str | Path) -> str | None:
     return EXTENSIONS.get(file_path.suffix)
 
 
-def is_test_dir(name: str) -> bool:
-    return name in TEST_DIRS or _TEST_SOURCE_SET.fullmatch(name) is not None
+def is_test_dir(name: str, dirs: set[str] = TEST_DIRS) -> bool:
+    return name in dirs or _TEST_SOURCE_SET.fullmatch(name) is not None
 
 
-def _dart_test(file_path: Path) -> bool:
-    return file_path.name.endswith(DART_TEST_SUFFIX) or any(
-        part in DART_TEST_DIRS for part in file_path.parts
-    )
+def _swift_test(file_path: Path) -> bool:
+    """XCTest and Swift Testing keep tests in `Tests/` or a `*Tests` target."""
+
+    if file_path.suffix != ".swift":
+        return False
+    if file_path.name.endswith("Tests.swift"):
+        return True
+    return any(part.endswith("Tests") for part in file_path.parts)
+
+
+def _test_dirs(file_path: Path) -> set[str]:
+    """`integration_test/` and `test_driver/` hold Dart tests only."""
+
+    if file_path.suffix == ".dart":
+        return TEST_DIRS | DART_TEST_DIRS
+    return TEST_DIRS
 
 
 def is_test_file(path: str | Path) -> bool:
     file_path = Path(path)
     name = file_path.name
-    if name.endswith(GO_TEST_SUFFIX):
-        return True
-    if file_path.suffix == ".dart" and _dart_test(file_path):
+    if name.endswith((GO_TEST_SUFFIX, DART_TEST_SUFFIX)):
         return True
     if name.endswith(CLOJURE_TEST_SUFFIXES):
         return True
@@ -123,7 +137,10 @@ def is_test_file(path: str | Path) -> bool:
         return True
     if name.endswith("_test.py") or (name.startswith("test_") and name.endswith(".py")):
         return True
-    return any(is_test_dir(part) for part in file_path.parts)
+    if _swift_test(file_path):
+        return True
+    dirs = _test_dirs(file_path)
+    return any(is_test_dir(part, dirs) for part in file_path.parts)
 
 
 def _walk(root: Path) -> list[Path]:
